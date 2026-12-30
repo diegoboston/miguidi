@@ -24,6 +24,11 @@ public class MainActivity extends Activity {
     private TextView status, received, sent;
     private CheckBox bank;
     private EditText high, low;
+    private Spinner mmBank, mmSlot;
+    private Button mmSend, mmLearn, mmTest, mmSave, mmCancel;
+    private TextView mmInfo, mmResult;
+    private Mm6 learning;
+    private boolean yamaha;
     private Spinner slots;
     private Button recall, captureButton, save;
     private TextView sentSlot, readSlot, captureStatus;
@@ -55,7 +60,31 @@ public class MainActivity extends Activity {
         devices = add(new Spinner(this));
         status = label("", 15);
         button("Reconnect").setOnClickListener(v -> refresh());
+        CheckBox model = add(new CheckBox(this));
+        model.setText("Yamaha MM6 mode");
+        LinearLayout root = page;
+        LinearLayout numaPanel = add(new LinearLayout(this));
+        numaPanel.setOrientation(LinearLayout.VERTICAL);
+        page = numaPanel;
         addNumaControls();
+        page = root;
+        LinearLayout mmPanel = add(new LinearLayout(this));
+        mmPanel.setOrientation(LinearLayout.VERTICAL);
+        page = mmPanel;
+        addMm6Controls();
+        page = root;
+        mmPanel.setVisibility(View.GONE);
+        model.setOnCheckedChangeListener((v, checked) -> {
+            yamaha = checked;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("yamaha", checked).apply();
+            finishCapture();
+            cancelLearn();
+            numaPanel.setVisibility(checked ? View.GONE : View.VISIBLE);
+            mmPanel.setVisibility(checked ? View.VISIBLE : View.GONE);
+            received.setText("—");
+        });
+
+        label("Instrument tools", 22);
         label("Last received · any channel", 15);
         received = label("", 20);
         read = button("Read next instrument");
@@ -142,7 +171,108 @@ public class MainActivity extends Activity {
         log = label("", 13);
         log.setTypeface(android.graphics.Typeface.MONOSPACE);
         log.setTextIsSelectable(true);
+        model.setChecked(getPreferences(MODE_PRIVATE).getBoolean("yamaha", false));
         manager = getSystemService(MidiManager.class);
+    }
+
+    private void addMm6Controls() {
+        label("Yamaha MM6", 24);
+        label("App banks · voices only, not full Performance Memory", 16);
+        mmBank = add(new Spinner(this));
+        mmSlot = add(new Spinner(this));
+        List<String> banks = new ArrayList<>(), memories = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) {
+            banks.add("Bank " + i);
+            memories.add("Memory " + i);
+        }
+        options(mmBank, banks);
+        options(mmSlot, memories);
+        mmInfo = label("", 16);
+        mmSend = button("Send saved voices");
+        mmSend.setOnClickListener(v -> sendMm6(savedMm6()));
+        mmLearn = button("Learn from MM6");
+        mmLearn.setOnClickListener(v -> {
+            learning = new Mm6();
+            updateMm6();
+        });
+        mmSave = button("Save to app slot");
+        mmSave.setOnClickListener(v -> {
+            if (learning == null || learning.messages().length == 0) return;
+            getPreferences(MODE_PRIVATE).edit().putString(mmKey(),
+                    android.util.Base64.encodeToString(learning.messages(), android.util.Base64.NO_WRAP)).apply();
+            cancelLearn();
+        });
+        mmCancel = button("Cancel learning");
+        mmCancel.setOnClickListener(v -> cancelLearn());
+        mmResult = label("", 15);
+        AdapterView.OnItemSelectedListener selection = new AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(AdapterView<?> parent) {}
+            public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) {
+                mmResult.setText("");
+                updateMm6();
+            }
+        };
+        mmBank.setOnItemSelectedListener(selection);
+        mmSlot.setOnItemSelectedListener(selection);
+        label("Test a Yamaha voice · channel 1", 16);
+        Spinner examples = add(new Spinner(this));
+        options(examples, java.util.Arrays.asList("Power Grand", "Bright Piano", "Vintage '74",
+                "Click Organ", "Church Organ"));
+        int[][] patches = {{113, 1}, {112, 2}, {116, 5}, {112, 18}, {112, 20}};
+        mmTest = button("Send test voice");
+        mmTest.setOnClickListener(v -> {
+            int[] patch = patches[examples.getSelectedItemPosition()];
+            sendMm6(MidiStream.change(0, patch[1] - 1, 0, patch[0]));
+        });
+    }
+
+    private String mmKey() {
+        return "mm6." + mmBank.getSelectedItemPosition() + "." + mmSlot.getSelectedItemPosition();
+    }
+
+    private byte[] savedMm6() {
+        return android.util.Base64.decode(getPreferences(MODE_PRIVATE).getString(mmKey(), ""),
+                android.util.Base64.NO_WRAP);
+    }
+
+    private void cancelLearn() {
+        learning = null;
+        mmResult.setText("");
+        updateMm6();
+    }
+
+    private void updateMm6() {
+        boolean active = learning != null;
+        byte[] saved = savedMm6();
+        mmBank.setEnabled(!active);
+        mmSlot.setEnabled(!active);
+        mmSend.setEnabled(!active && sender != null && saved.length > 0);
+        mmLearn.setEnabled(!active && monitor != null);
+        mmTest.setEnabled(!active && sender != null);
+        mmCancel.setVisibility(active ? View.VISIBLE : View.GONE);
+        mmSave.setVisibility(active ? View.VISIBLE : View.GONE);
+        mmSave.setEnabled(active && learning.messages().length > 0);
+        mmSave.setText(saved.length == 0 ? "Save to app slot" : "Replace saved app slot");
+        if (active) {
+            mmInfo.setText("Select a Performance on the MM6 with Keyboard Out on. Listening on channels 1–3.\n"
+                    + learning.summary());
+        } else {
+            Mm6 memory = new Mm6();
+            new MidiStream(memory::accept).read(saved, 0, saved.length);
+            mmInfo.setText(saved.length == 0 ? "Empty app slot" : memory.summary());
+        }
+    }
+
+    private void sendMm6(byte[] bytes) {
+        if (sender == null || bytes.length == 0) return;
+        try {
+            stopNote();
+            sender.send(bytes, 0, bytes.length);
+            record("OUT " + hex(bytes, 0, bytes.length));
+            mmResult.setText("Sent " + hex(bytes, 0, bytes.length));
+        } catch (IOException e) {
+            mmResult.setText("Send failed. Reconnect the keyboard.");
+        }
     }
 
     private void addNumaControls() {
@@ -192,7 +322,6 @@ public class MainActivity extends Activity {
                     .putExtra(android.content.Intent.EXTRA_TITLE, "numa-programs.syx");
             startActivityForResult(intent, 99);
         });
-        label("Instrument tools", 22);
     }
 
     private void finishCapture() {
@@ -307,6 +436,7 @@ public class MainActivity extends Activity {
             }
             if (info.getInputPortCount() > 0) sender = device.openInputPort(0);
             if (info.getOutputPortCount() > 0) monitor = device.openOutputPort(0);
+            updateMm6();
             recall.setEnabled(sender != null);
             captureButton.setEnabled(monitor != null);
             send.setEnabled(sender != null);
@@ -320,12 +450,16 @@ public class MainActivity extends Activity {
             received.setText("Change the sound on your keyboard.");
             MidiStream stream = new MidiStream((ch, pc, msb, lsb) -> ui.post(() -> {
                 if (token == generation) {
-                    if (ch == Numa.COMMON && pc < 99) {
+                    if (learning != null && ch < 3) {
+                        learning.accept(ch, pc, msb, lsb);
+                        updateMm6();
+                    }
+                    if (!yamaha && ch == Numa.COMMON && pc < 99) {
                         readSlot.setText("Received P" + (pc + 1) + " · channel 16");
                     }
                     lastChannel = ch;
                     lastProgram = pc;
-                    received.setText("Ch " + (ch + 1) + " · " + Numa.describe(ch, pc)
+                    received.setText(yamaha ? Mm6.describe(ch, pc, msb, lsb) : "Ch " + (ch + 1) + " · " + Numa.describe(ch, pc)
                             + (msb < 0 ? "" : " · MSB " + msb)
                             + (lsb < 0 ? "" : " · LSB " + lsb));
                     record(received.getText().toString());
@@ -425,7 +559,7 @@ public class MainActivity extends Activity {
         try {
             sender.send(bytes, 0, bytes.length);
             record("OUT " + hex(bytes, 0, bytes.length));
-            sent.setText("Sent on ch " + (ch + 1) + " · " + Numa.describe(ch, pc));
+            sent.setText("Sent on ch " + (ch + 1) + " · " + (yamaha ? "PC " + (pc + 1) : Numa.describe(ch, pc)));
         } catch (IOException e) {
             sent.setText("Send failed. Reconnect the keyboard.");
         }
@@ -447,6 +581,7 @@ public class MainActivity extends Activity {
         close(device);
         monitor = null;
         sender = null;
+        cancelLearn();
         device = null;
         send.setEnabled(false);
         received.setText("—");

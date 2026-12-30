@@ -22,6 +22,15 @@ public class MidiCheck {
         assert Arrays.equals(dump.snapshot(), new byte[]{-16, 3, 4, -9, -16, 5, -9});
         dump.read(new byte[]{-16, 1, -112}, 0, 3);
         assert !dump.complete();
+        Mm6 mm = new Mm6();
+        MidiStream input = new MidiStream(mm::accept);
+        byte[] example = {(byte)0x90, 60, 90, (byte)0xc3, 11, (byte)0xc0, 33,
+                (byte)0xb0, 0, 0, 32, 113, (byte)0xc0, 0,
+                (byte)0xb1, 32, 116, (byte)0xc1, 4, (byte)0xc2, 127};
+        for (int i = 0; i < example.length; i++) input.read(example, i, 1);
+        assert Arrays.equals(mm.messages(), new byte[]{(byte)0xb0, 0, 0, (byte)0xb0, 32, 113,
+                (byte)0xc0, 0, (byte)0xb1, 32, 116, (byte)0xc1, 4, (byte)0xc2, 127});
+        assert mm.summary().contains("Ch 2 · PC 5 · MSB ? · LSB 116");
         assert Instruments.names.length == 128;
         assert Arrays.equals(MidiStream.change(0, 0, -1, -1), new byte[]{(byte)0xc0, 0});
         byte[] patch = MidiStream.change(15, 127, 3, 4);

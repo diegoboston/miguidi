@@ -12,6 +12,14 @@ Watch **Received** while changing programs on the keyboard. A sent message is no
 
 For a diagnostic export tap **Start SysEx capture**. On the keyboard use Global Edit → Programs Send / Receive → SEND and confirm. After the keyboard finishes, tap **Stop capture** and **Save captured .syx**. Keep the app open during the transfer. This records complete SysEx frames up to 4 MiB and cannot verify that all 99 programs arrived. See the [Studiologic manual](https://www.studiologic-music.com/support/numa_compact2/NumaCompact2-2x_Manual_EN.pdf).
 
+## Yamaha MM6
+
+Enable **Yamaha MM6 mode** and select the connected device. Try **Send test voice** with Power Grand, then play middle C on channel 1 from the app. Bank Select and Program Change address MIDI parts. They may leave the front panel and local keyboard unchanged.
+
+The 8 × 8 slots live in MiGuiDi. They do not select or overwrite the MM6's internal Performance Memory. Select an app bank and memory, enable Keyboard Out on the MM6, tap **Learn from MM6**, then recall a Performance on the keyboard. Review the messages and save. **Send saved voices** replays the last reported bank and program for each captured channel (1–3). Missing bank bytes appear as ? and are omitted. No split points, effects, patterns or other controller settings are stored. If no program arrives, try changing the voice manually. Use the panel buttons for full Performance recall.
+
+See the [Yamaha MM6/MM8 manual](https://data.yamaha.com/files/download/other_assets/6/313666/mm6_mm8_en_om_b0.pdf), pp. 59–60, 78 and the Voice List.
+
 ## First experiment
 
 1. Copy the debug APK to a MIDI-capable Android tablet and open it in Files. If prompted, allow installs from that app for this installation.
@@ -32,7 +40,7 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 Run the protocol checks with assertions enabled.
 
     mkdir -p build/check
-    javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream,Numa}.java tests/MidiCheck.java
+    javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream,Numa,Mm6}.java tests/MidiCheck.java
     java -ea -cp build/check com.diegoboston.miguidi.MidiCheck
 
 ## GitHub releases
