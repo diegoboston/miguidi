@@ -24,6 +24,11 @@ public class MainActivity extends Activity {
     private TextView status, received, sent;
     private CheckBox bank;
     private EditText high, low;
+    private Spinner slots;
+    private Button recall, captureButton, save;
+    private TextView sentSlot, readSlot, captureStatus;
+    private volatile Numa.Capture capture;
+    private byte[] dump;
     private Button send, audition, read;
     private EditText number;
     private TextView log;
@@ -50,6 +55,7 @@ public class MainActivity extends Activity {
         devices = add(new Spinner(this));
         status = label("", 15);
         button("Reconnect").setOnClickListener(v -> refresh());
+        addNumaControls();
         label("Last received · any channel", 15);
         received = label("", 20);
         read = button("Read next instrument");
@@ -139,6 +145,81 @@ public class MainActivity extends Activity {
         manager = getSystemService(MidiManager.class);
     }
 
+    private void addNumaControls() {
+        label("Numa Compact 2x", 24);
+        label("Saved program 1–99 · USB port 1 · channel 16", 15);
+        slots = add(new Spinner(this));
+        List<String> choices = new ArrayList<>();
+        for (int i = 1; i <= 99; i++) choices.add("P" + i);
+        options(slots, choices);
+        recall = button("Send saved program");
+        recall.setOnClickListener(v -> {
+            if (sender == null) return;
+            int slot = slots.getSelectedItemPosition() + 1;
+            if (slot < 1 || slot > 99) return;
+            byte[] data = Numa.recall(slot);
+            try {
+                stopNote();
+                sender.send(data, 0, data.length);
+                sentSlot.setText("Sent P" + slot + " · " + hex(data, 0, data.length));
+                record("OUT " + hex(data, 0, data.length));
+            } catch (IOException e) {
+                sentSlot.setText("Send failed. Reconnect the keyboard.");
+            }
+        });
+        sentSlot = label("", 15);
+        readSlot = label("", 18);
+        label("Change programs on the keyboard to see incoming selections.", 14);
+        captureButton = button("Start SysEx capture");
+        captureButton.setOnClickListener(v -> {
+            if (capture != null) {
+                finishCapture();
+                return;
+            }
+            dump = null;
+            save.setEnabled(false);
+            capture = new Numa.Capture();
+            captureButton.setText("Stop capture");
+            captureStatus.setText("Use Global Edit → Programs → SEND on the Numa. Stop after it finishes.");
+        });
+        captureStatus = label("", 14);
+        save = button("Save captured .syx");
+        save.setEnabled(false);
+        save.setOnClickListener(v -> {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    .setType("application/octet-stream")
+                    .putExtra(android.content.Intent.EXTRA_TITLE, "numa-programs.syx");
+            startActivityForResult(intent, 99);
+        });
+        label("Instrument tools", 22);
+    }
+
+    private void finishCapture() {
+        if (capture == null) return;
+        captureButton.setText("Start SysEx capture");
+        captureStatus.setText(capture.summary() + (capture.complete() ? "" : " · No complete dump to save"));
+        dump = capture.complete() ? capture.snapshot() : null;
+        save.setEnabled(dump != null);
+        capture = null;
+    }
+
+    @Override protected void onActivityResult(int request, int result, android.content.Intent intent) {
+        super.onActivityResult(request, result, intent);
+        if (request != 99 || result != RESULT_OK || intent == null || intent.getData() == null) return;
+        if (dump == null) {
+            captureStatus.setText("Capture lost. Please repeat the transfer.");
+            return;
+        }
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(intent.getData())) {
+            if (out == null) throw new IOException();
+            out.write(dump);
+            captureStatus.setText("Saved " + dump.length + " bytes");
+        } catch (IOException | SecurityException e) {
+            captureStatus.setText("Could not save. Choose another location.");
+        }
+    }
+
     private <T extends View> T add(T view) {
         page.addView(view, -1, -2);
         view.setMinimumHeight((int)(48 * getResources().getDisplayMetrics().density));
@@ -226,6 +307,8 @@ public class MainActivity extends Activity {
             }
             if (info.getInputPortCount() > 0) sender = device.openInputPort(0);
             if (info.getOutputPortCount() > 0) monitor = device.openOutputPort(0);
+            recall.setEnabled(sender != null);
+            captureButton.setEnabled(monitor != null);
             send.setEnabled(sender != null);
             audition.setEnabled(sender != null);
             read.setEnabled(monitor != null);
@@ -237,9 +320,12 @@ public class MainActivity extends Activity {
             received.setText("Change the sound on your keyboard.");
             MidiStream stream = new MidiStream((ch, pc, msb, lsb) -> ui.post(() -> {
                 if (token == generation) {
+                    if (ch == Numa.COMMON && pc < 99) {
+                        readSlot.setText("Received P" + (pc + 1) + " · channel 16");
+                    }
                     lastChannel = ch;
                     lastProgram = pc;
-                    received.setText("Ch " + (ch + 1) + " · " + Instruments.label(pc)
+                    received.setText("Ch " + (ch + 1) + " · " + Numa.describe(ch, pc)
                             + (msb < 0 ? "" : " · MSB " + msb)
                             + (lsb < 0 ? "" : " · LSB " + lsb));
                     record(received.getText().toString());
@@ -247,6 +333,17 @@ public class MainActivity extends Activity {
             }));
             monitor.connect(new MidiReceiver() {
                 @Override public void onSend(byte[] data, int offset, int count, long time) {
+                    Numa.Capture active = capture;
+                    if (active != null) {
+                        byte[] packet = java.util.Arrays.copyOfRange(data, offset, offset + count);
+                        ui.post(() -> {
+                            if (generation != token || active != capture) return;
+                            active.read(packet, 0, packet.length);
+                            captureStatus.setText(active.summary());
+                        });
+                        stream.read(data, offset, count);
+                        return;
+                    }
                     String raw = hex(data, offset, count);
                     if (!raw.isEmpty()) ui.post(() -> {
                         if (generation == token) record("IN  " + raw);
@@ -328,7 +425,7 @@ public class MainActivity extends Activity {
         try {
             sender.send(bytes, 0, bytes.length);
             record("OUT " + hex(bytes, 0, bytes.length));
-            sent.setText("Sent on ch " + (ch + 1) + " · " + Instruments.label(pc));
+            sent.setText("Sent on ch " + (ch + 1) + " · " + Numa.describe(ch, pc));
         } catch (IOException e) {
             sent.setText("Send failed. Reconnect the keyboard.");
         }
@@ -336,6 +433,11 @@ public class MainActivity extends Activity {
 
     private void disconnect() {
         stopNote();
+        finishCapture();
+        readSlot.setText("No program received yet");
+        sentSlot.setText("");
+        recall.setEnabled(false);
+        captureButton.setEnabled(false);
         lastChannel = -1;
         audition.setEnabled(false);
         read.setEnabled(false);

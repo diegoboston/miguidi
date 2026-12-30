@@ -37,7 +37,7 @@ jobs:
       - name: Test MIDI protocol
         run: |
           mkdir -p build/check
-          javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream}.java tests/MidiCheck.java
+          javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream,Numa}.java tests/MidiCheck.java
           java -ea -cp build/check com.diegoboston.miguidi.MidiCheck
 
       - name: Build APK

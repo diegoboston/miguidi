@@ -4,6 +4,24 @@ import java.util.*;
 
 public class MidiCheck {
     public static void main(String[] args) {
+        for (int slot = 1; slot <= 99; slot++) {
+            assert Arrays.equals(Numa.recall(slot), new byte[]{(byte)0xcf, (byte)(slot - 1)});
+        }
+        for (int slot : new int[]{0, 100}) {
+            try {
+                Numa.recall(slot);
+                throw new AssertionError("Invalid slot accepted");
+            } catch (IllegalArgumentException expected) {}
+        }
+        assert Numa.describe(15, 98).equals("Numa P99");
+        Numa.Capture dump = new Numa.Capture();
+        dump.read(new byte[]{1, (byte)0xf0, 3, (byte)0xf8}, 1, 3);
+        assert !dump.complete();
+        dump.read(new byte[]{4, (byte)0xf7, (byte)0xcf, 2, (byte)0xf0, 5, (byte)0xf7}, 0, 7);
+        assert dump.complete();
+        assert Arrays.equals(dump.snapshot(), new byte[]{-16, 3, 4, -9, -16, 5, -9});
+        dump.read(new byte[]{-16, 1, -112}, 0, 3);
+        assert !dump.complete();
         assert Instruments.names.length == 128;
         assert Arrays.equals(MidiStream.change(0, 0, -1, -1), new byte[]{(byte)0xc0, 0});
         byte[] patch = MidiStream.change(15, 127, 3, 4);

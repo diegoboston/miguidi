@@ -4,6 +4,14 @@
 
 A small Android 6+ MIDI 1.0 keyboard controller. No network access or account required.
 
+## Studiologic Numa Compact 2x
+
+Connect by USB and select the first keyboard port (SOUND). Save any unsaved edits on the keyboard before switching. Pick P1–P99 and tap **Send saved program**. This sends a single channel 16 Program Change (CF 00 to CF 62) to recall the stored setup. It never writes a program. Compare P1 and P2 with the display to verify numbering on your firmware.
+
+Watch **Received** while changing programs on the keyboard. A sent message is not confirmation. The app does not query the current slot or decode names. If the keyboard transmits a common-channel Program Change, the app shows its number separately from individual sounds.
+
+For a diagnostic export tap **Start SysEx capture**. On the keyboard use Global Edit → Programs Send / Receive → SEND and confirm. After the keyboard finishes, tap **Stop capture** and **Save captured .syx**. Keep the app open during the transfer. This records complete SysEx frames up to 4 MiB and cannot verify that all 99 programs arrived. See the [Studiologic manual](https://www.studiologic-music.com/support/numa_compact2/NumaCompact2-2x_Manual_EN.pdf).
+
 ## First experiment
 
 1. Copy the debug APK to a MIDI-capable Android tablet and open it in Files. If prompted, allow installs from that app for this installation.
@@ -24,7 +32,7 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 Run the protocol checks with assertions enabled.
 
     mkdir -p build/check
-    javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream}.java tests/MidiCheck.java
+    javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream,Numa}.java tests/MidiCheck.java
     java -ea -cp build/check com.diegoboston.miguidi.MidiCheck
 
 ## GitHub releases
