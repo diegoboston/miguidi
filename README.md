@@ -26,3 +26,11 @@ Run the protocol checks with assertions enabled.
     mkdir -p build/check
     javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream}.java tests/MidiCheck.java
     java -ea -cp build/check com.diegoboston.miguidi.MidiCheck
+
+## GitHub releases
+
+[Download the latest signed APK](https://github.com/diegoboston/miguidi/releases/latest/download/app.apk)
+
+Android CI runs the MIDI checks and builds on pull requests, manual runs and pushes to main. Only pushes to main sign and publish a release. Uninstall the debug build before installing the first release because the signatures differ.
+
+Keep a secure backup of the release key. The repository Actions secrets MIGUIDI_KEYSTORE (base64 PKCS12, alias miguidi) and MIGUIDI_PASSWORD (store and key password) must stay consistent for Android updates.

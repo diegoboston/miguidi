@@ -1,0 +1,69 @@
+name: Android CI
+
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - name: Test MIDI protocol
+        run: |
+          mkdir -p build/check
+          javac -d build/check app/src/main/java/com/diegoboston/miguidi/{Instruments,MidiStream}.java tests/MidiCheck.java
+          java -ea -cp build/check com.diegoboston.miguidi.MidiCheck
+
+      - name: Build APK
+        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Sign and verify APK
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          KEYSTORE: ${{ secrets.MIGUIDI_KEYSTORE }}
+          PASSWORD: ${{ secrets.MIGUIDI_PASSWORD }}
+        run: |
+          set -euo pipefail
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias miguidi --ks-pass env:PASSWORD \
+            --out app.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose app.apk
+          cp app.apk "app-0.1.$GITHUB_RUN_NUMBER.apk"
+
+      - name: Publish GitHub release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v0.1.$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" \
+            --title "MiGuiDi 0.1.$GITHUB_RUN_NUMBER" --generate-notes \
+            app.apk "app-0.1.$GITHUB_RUN_NUMBER.apk"

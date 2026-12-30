@@ -9,7 +9,7 @@ android {
         applicationId = "com.diegoboston.miguidi"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 1
+        versionName = System.getenv("GITHUB_RUN_NUMBER")?.let { "0.1.$it" } ?: "0.1"
     }
 }
