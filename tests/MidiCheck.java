@@ -1,0 +1,20 @@
+package com.diegoboston.miguidi;
+
+import java.util.*;
+
+public class MidiCheck {
+    public static void main(String[] args) {
+        assert Instruments.names.length == 128;
+        assert Arrays.equals(MidiStream.change(0, 0, -1, -1), new byte[]{(byte)0xc0, 0});
+        byte[] patch = MidiStream.change(15, 127, 3, 4);
+        assert Arrays.equals(patch, new byte[]{(byte)0xbf, 0, 3, (byte)0xbf, 32, 4, (byte)0xcf, 127});
+        List<String> events = new ArrayList<>();
+        MidiStream stream = new MidiStream((ch, pc, hi, lo) -> events.add(ch + "/" + pc + "/" + hi + "/" + lo));
+        for (int i = 0; i < patch.length; i++) stream.read(patch, i, 1);
+        byte[] data = {0, (byte)0xf8, 1, (byte)0xb0, 0, 7, 32, (byte)0xfe, 8,
+                (byte)0xc0, 9, (byte)0xf0, 10, (byte)0xf7, 11};
+        stream.read(data, 1, data.length - 1);
+        assert events.equals(Arrays.asList("15/127/3/4", "15/1/3/4", "0/9/7/8")) : events;
+        System.out.println("MIDI checks passed");
+    }
+}
